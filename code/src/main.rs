@@ -1,6 +1,7 @@
 mod best;
 mod clues;
 mod dice;
+mod engine;
 mod exam;
 mod lab;
 mod learn;
@@ -64,6 +65,9 @@ fn main() {
         ["round", product, bits] => {
             rounded(&Shop::open("data"), product, whole(bits) as u32)
         }
+        ["pack", path, tenths] => pack(path, whole(tenths)),
+        ["ask", path, how_many, ..] => ask(path, whole(how_many), &args[3..]),
+        ["exam", "file", path] => exam_file(path),
         _ => println!("{HELP}"),
     }
 }
@@ -550,5 +554,70 @@ fn rounded(shop: &Shop, product: &str, bits: u32) {
     for &x in &tastes.of(p)[..8] {
         let whole = shrink::whole(x, step, bits) + 0.0;
         println!("{x:8.4}  {whole:3} steps  {:8.4}", whole * step);
+    }
+}
+
+/// Learn from the first tenths of the orders and write the engine to a file.
+fn pack(path: &str, tenths: usize) {
+    let mut lab = lab::Lab::open();
+    (lab.keep, lab.bits) = (10, engine::BITS);
+    let mut questions = lab.stretch(tenths - 2, tenths);
+    let scale = mix::Scale::new(&questions);
+    scale.all(&mut questions);
+    let net = lab::train(&questions, 16, 20, 1);
+    let until = lab.tenths(tenths);
+    let tables = lab.tables(until);
+    let today = clues::day(&lab.shop.orders[until - 1].day) + 1;
+    let sold = lab.sales.on(today);
+    let engine =
+        engine::Engine::new(lab.shop.products, &tables, lab.keep, sold, scale, net);
+    let parts = engine.save(path).unwrap_or_else(|why| panic!("{path}: {why}"));
+    for (name, bytes) in &parts {
+        println!("{bytes:8} bytes  {name}");
+    }
+    println!("{:8} bytes in all", parts.iter().map(|part| part.1).sum::<usize>() + 24);
+}
+
+/// Suggestions from the file alone. Products after the word `before` were bought in earlier orders.
+fn ask(path: &str, how_many: usize, names: &[&str]) {
+    let engine = engine::Engine::load(path).unwrap_or_else(|why| panic!("{path}: {why}"));
+    let number = |name: &&str| {
+        let place = engine.products.iter().position(|p| p == name);
+        place.unwrap_or_else(|| panic!("no product is called {name}"))
+    };
+    let cut = names.iter().position(|&name| name == "before").unwrap_or(names.len());
+    let basket: Vec<usize> = names[..cut].iter().map(number).collect();
+    let before: Vec<usize> = names[cut..].iter().skip(1).map(number).collect();
+    for p in engine.suggest(&basket, &before, how_many) {
+        println!("  {}", engine.products[p]);
+    }
+}
+
+/// The exam with nothing but the file and the diary of the shop.
+fn exam_file(path: &str) {
+    let engine = engine::Engine::load(path).unwrap_or_else(|why| panic!("{path}: {why}"));
+    let lab = lab::Lab::open();
+    let from = lab.tenths(8);
+    let questions = exam::questions(&lab.shop.orders[from..], from);
+    let tables = lab.tables(1);
+    let diary = lab.clues(&tables);
+    for fresh in [true, false] {
+        let marks = exam::each(&questions, |q| {
+            let (before, orders) = diary.before(q);
+            let today = lab.sales.on(clues::day(&q.order.day));
+            let sold = if fresh { &today } else { &engine.sold };
+            exam::mark(
+                &engine.answer(q.basket, &lab.names, sold, &before, orders, exam::LIST),
+                q.hidden,
+            )
+        });
+        show(
+            if fresh {
+                "sales brought in every morning"
+            } else {
+                "sales as they are in the file"
+            },
+            &marks,
+        );
     }
 }
