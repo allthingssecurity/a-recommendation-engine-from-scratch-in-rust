@@ -14,4 +14,10 @@ impl Dice {
     pub fn small(&mut self) -> f32 {
         (self.roll() >> 40) as f32 / (1u64 << 23) as f32 - 1.0
     }
+
+    pub fn shuffle<T>(&mut self, list: &mut [T]) {
+        for i in (1..list.len()).rev() {
+            list.swap(i, self.roll() as usize % (i + 1));
+        }
+    }
 }

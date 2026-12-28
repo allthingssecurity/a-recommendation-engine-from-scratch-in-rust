@@ -1,6 +1,7 @@
 mod best;
 mod dice;
 mod exam;
+mod learn;
 mod pairs;
 mod shop;
 mod tastes;
@@ -44,6 +45,8 @@ fn main() {
         ["taste", number] => taste(&Shop::open("data"), whole(number)),
         ["near", product] => near(&Shop::open("data"), product),
         ["fits", how_many, ..] => fits(&Shop::open("data"), whole(how_many), &args[2..]),
+        ["small", "learn"] => small_learn(),
+        ["learn", count] => learn_all(&Shop::open("data"), whole(count)),
         _ => println!("{HELP}"),
     }
 }
@@ -181,6 +184,14 @@ fn test(shop: &Shop, tenths: usize, method: &[&str]) {
         ["loud", count] => {
             let tastes = tastes::find(past, vec![1.0; products], whole(count), 12);
             exam::sit(&questions, |q| tastes.scores(q.basket))
+        }
+        ["learned", count] => {
+            let mut learned = learn::Learned::new(past, products, whole(count));
+            let mut dice = dice::Dice(5);
+            for pass in 0..12 {
+                learned.pass(past, &mut dice, 0.3 * (1.0 - pass as f32 / 12.0));
+            }
+            exam::sit(&questions, |q| learned.scores(q.basket))
         }
         _ => panic!("no such method"),
     };
@@ -333,5 +344,42 @@ fn near(shop: &Shop, product: &str) {
     let likes: Vec<f32> = (0..shop.products.len()).map(like).collect();
     for other in best::top(&likes, &[p], 5) {
         println!("  {:.2}  {}", likes[other], shop.products[other]);
+    }
+}
+
+/// What goes with tea? The shares after more and more passes.
+fn small_learn() {
+    let shop = Shop::open("data/small");
+    let mut learned = learn::Learned::new(&shop.orders, 6, 2);
+    let mut dice = dice::Dice(1);
+    heading(&shop);
+    for pass in 0..=200 {
+        if [0, 1, 5, 20, 50, 200].contains(&pass) {
+            let mut scores = learned.scores(&[4]);
+            scores[4] = f32::MIN;
+            let shares = learn::shares(&scores);
+            line(&format!("pass {pass}"), shares.iter().map(|share| format!("{share:.2}")));
+        }
+        learned.pass(&shop.orders, &mut dice, 0.3);
+    }
+}
+
+/// The rehearsal after every second pass.
+fn learn_all(shop: &Shop, count: usize) {
+    let (from, to) = (shop.orders.len() * 6 / 10, shop.orders.len() * 8 / 10);
+    let (past, questions) =
+        (&shop.orders[..from], exam::questions(&shop.orders[from..to], from));
+    let mut learned = learn::Learned::new(past, shop.products.len(), count);
+    let mut dice = dice::Dice(5);
+    for pass in 0..=12 {
+        if pass < 2 || pass % 2 == 0 {
+            show(
+                &format!("after pass {pass}"),
+                &exam::sit(&questions, |q| learned.scores(q.basket)),
+            );
+        }
+        if pass < 12 {
+            learned.pass(past, &mut dice, 0.3 * (1.0 - pass as f32 / 12.0));
+        }
     }
 }
