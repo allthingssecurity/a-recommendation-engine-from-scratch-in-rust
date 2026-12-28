@@ -8,6 +8,7 @@ mod mix;
 mod net;
 mod pairs;
 mod shop;
+mod shrink;
 mod tastes;
 
 use shop::Shop;
@@ -59,6 +60,10 @@ fn main() {
         ["compare", number] => compare(whole(number)),
         ["net", bends] => net(whole(bends)),
         ["bends"] => bends(),
+        ["shrink", keep, bits] => shrink_to(whole(keep), whole(bits) as u32),
+        ["round", product, bits] => {
+            rounded(&Shop::open("data"), product, whole(bits) as u32)
+        }
         _ => println!("{HELP}"),
     }
 }
@@ -524,5 +529,26 @@ fn bends() {
     let nets = exam::each(&sizes, |&bends| lab::train(&learn, bends, 20, 1));
     for (bends, net) in sizes.iter().zip(nets) {
         show(&format!("{bends} bends"), &mix::sit(&check, |row| net.score(row)));
+    }
+}
+
+/// Cut the tables down, learn everything again, and rehearse.
+fn shrink_to(keep: usize, bits: u32) {
+    let mut lab = lab::Lab::open();
+    let products = lab.shop.products.len();
+    (lab.keep, lab.bits) = (keep.min(products), bits);
+    let kilobytes = shrink::bytes(products, 64, lab.keep, bits) as f64 / 1000.0;
+    println!("{} links for each product, {bits} bits: {kilobytes:.0} KB", lab.keep);
+    race(&lab, 4, 16);
+}
+
+/// The first eight taste numbers of a product, before and after rounding.
+fn rounded(shop: &Shop, product: &str, bits: u32) {
+    let (tastes, p) = (all_tastes(shop), numbers_of(shop, &[product])[0]);
+    let step = shrink::step(tastes.of(p), bits);
+    println!("one step is {step:.4}");
+    for &x in &tastes.of(p)[..8] {
+        let whole = shrink::whole(x, step, bits) + 0.0;
+        println!("{x:8.4}  {whole:3} steps  {:8.4}", whole * step);
     }
 }

@@ -8,6 +8,7 @@ use crate::{
     net::Net,
     pairs::{self, Links},
     shop::Shop,
+    shrink,
     tastes::{self, Tastes},
 };
 
@@ -16,6 +17,8 @@ pub struct Lab {
     pub sales: Sales,
     pub names: Names,
     pub visits: Vec<Vec<usize>>,
+    pub keep: usize,
+    pub bits: u32,
 }
 
 /// The two tables, made from the first orders of the shop.
@@ -29,7 +32,8 @@ impl Lab {
         let shop = Shop::open("data");
         let (sales, names) = (Sales::new(&shop), Names::new(&shop.products));
         let visits = by_customer(&shop);
-        Lab { shop, sales, names, visits }
+        let (keep, bits) = (shop.products.len(), 32);
+        Lab { shop, sales, names, visits, keep, bits }
     }
 
     /// The first tenths of the orders, by number.
@@ -42,6 +46,8 @@ impl Lab {
         let volume = tastes::volume(&best::count(past, products));
         let links = pairs::count(past, products).fair();
         let tastes = tastes::find(past, volume, 64, 12);
+        let (links, tastes) =
+            (shrink::trim(links, self.keep), shrink::round(tastes, self.bits));
         Tables { links, tastes }
     }
 
