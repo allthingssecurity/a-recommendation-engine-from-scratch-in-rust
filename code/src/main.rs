@@ -3,9 +3,11 @@ mod dice;
 mod exam;
 mod pairs;
 mod shop;
+mod tastes;
 
 use shop::Shop;
 use std::env;
+use std::{cmp::Reverse, collections::BTreeMap};
 
 const HELP: &str = "pasand, a small recommendation engine. Try:
   small                      six baskets from a corner shop
@@ -36,6 +38,7 @@ fn main() {
         ["small", "pairs"] => small_pairs(false),
         ["small", "fair"] => small_pairs(true),
         ["links", kind, product] => links(&Shop::open("data"), kind, product),
+        ["small", "tastes"] => small_tastes(),
         _ => println!("{HELP}"),
     }
 }
@@ -161,6 +164,10 @@ fn test(shop: &Shop, tenths: usize, method: &[&str]) {
             let links = pairs::count(&shop.orders[..to], products).fair();
             exam::sit(&questions, |q| links.scores(q.basket))
         }
+        ["words", count] => {
+            let words = words(shop, whole(count));
+            exam::sit(&questions, |q| words.scores(q.basket))
+        }
         _ => panic!("no such method"),
     };
     println!(
@@ -209,4 +216,46 @@ fn links(shop: &Shop, kind: &str, product: &str) {
     for other in best::top(links.row(p), &[p], 5) {
         println!("  {:6.digits$}  {}", links.row(p)[other], shop.products[other]);
     }
+}
+
+/// Print the table that comes out when the two small tables are multiplied back.
+fn multiplied(shop: &Shop, tastes: &tastes::Tastes) {
+    heading(shop);
+    let mut off = 0.0;
+    for (i, order) in shop.orders.iter().enumerate() {
+        let scores = tastes.scores(&order.basket);
+        for (p, score) in scores.iter().enumerate() {
+            let mark = if order.basket.contains(&p) { 1.0 } else { 0.0 };
+            off += (score - mark) * (score - mark);
+        }
+        line(
+            &format!("basket {}", i + 1),
+            scores.iter().map(|score| format!("{score:.2}")),
+        );
+    }
+    println!("all the misses squared and added up: {off:.2}");
+}
+
+/// Taste numbers that a person made up: one for breakfast, one for tea time.
+fn small_tastes() {
+    let shop = Shop::open("data/small");
+    let numbers = vec![0.7, 0.0, 0.6, 0.0, 0.4, 0.0, 0.0, 0.7, 0.0, 0.6, 0.0, 0.4];
+    multiplied(&shop, &tastes::Tastes { count: 2, numbers });
+}
+
+/// One taste for each of the most common words: 1 if the word is in the name, 0 if not.
+fn words(shop: &Shop, count: usize) -> tastes::Tastes {
+    let names: Vec<String> = shop.products.iter().map(|name| name.to_lowercase()).collect();
+    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    for word in names.iter().flat_map(|name| name.split(' ')).filter(|word| word.len() > 2)
+    {
+        *seen.entry(word).or_insert(0) += 1;
+    }
+    let mut list: Vec<(&str, usize)> = seen.into_iter().collect();
+    list.sort_by_key(|entry| Reverse(entry.1));
+    let has = |name: &str, word: &str| name.split(' ').any(|w| w == word) as u8 as f32;
+    let row =
+        |name: &String| list[..count].iter().map(|w| has(name, w.0)).collect::<Vec<f32>>();
+    let numbers = names.iter().flat_map(row).collect();
+    tastes::Tastes { count, numbers }
 }
