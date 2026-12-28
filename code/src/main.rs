@@ -5,6 +5,7 @@ mod exam;
 mod lab;
 mod learn;
 mod mix;
+mod net;
 mod pairs;
 mod shop;
 mod tastes;
@@ -56,6 +57,8 @@ fn main() {
         ["mix"] => mix(),
         ["mix", "without", ..] => without(&args[2..]),
         ["compare", number] => compare(whole(number)),
+        ["net", bends] => net(whole(bends)),
+        ["bends"] => bends(),
         _ => println!("{HELP}"),
     }
 }
@@ -490,5 +493,36 @@ fn compare(number: usize) {
             let mark = if q.hidden.contains(&p) { "*" } else { " " };
             println!("{mark} {}", lab.shop.products[p]);
         }
+    }
+}
+
+/// The weighted sum against three networks that start from different dice.
+fn race(lab: &lab::Lab, tenths: usize, bends: usize) {
+    let (rehearsal, exam, _) = lab.both(tenths);
+    let weights = mix::learn(&rehearsal, 16);
+    let sum = mix::sit(&exam, |row| learn::times(row, &weights));
+    show("weighted sum", &sum);
+    let nets = exam::each(&[1, 2, 3], |&start| lab::train(&rehearsal, bends, 20, start));
+    for (i, net) in nets.iter().enumerate() {
+        let marks = mix::sit(&exam, |row| net.score(row));
+        show(&format!("network {}", i + 1), &marks);
+        let ahead: Vec<f32> = marks.iter().zip(&sum).map(|(net, sum)| net - sum).collect();
+        show("  ahead of the sum by", &ahead);
+    }
+}
+
+fn net(bends: usize) {
+    race(&lab::Lab::open(), 6, bends);
+}
+
+/// How many bends? Learn from the stretch before the rehearsal, try it on the rehearsal.
+fn bends() {
+    let (learn, check, _) = lab::Lab::open().both(4);
+    let weights = mix::learn(&learn, 16);
+    show("weighted sum", &mix::sit(&check, |row| learn::times(row, &weights)));
+    let sizes = [2, 4, 8, 16, 32];
+    let nets = exam::each(&sizes, |&bends| lab::train(&learn, bends, 20, 1));
+    for (bends, net) in sizes.iter().zip(nets) {
+        show(&format!("{bends} bends"), &mix::sit(&check, |row| net.score(row)));
     }
 }

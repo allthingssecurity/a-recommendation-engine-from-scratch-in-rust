@@ -5,6 +5,7 @@ use crate::{
     clues::{Clues, Names, Sales, by_customer},
     exam::{self, Question, questions},
     mix::{self, Scale, Short},
+    net::Net,
     pairs::{self, Links},
     shop::Shop,
     tastes::{self, Tastes},
@@ -74,4 +75,14 @@ impl Lab {
         scale.all(&mut exam);
         (rehearsal, exam, scale)
     }
+}
+
+/// The weighted sum first, then the bends.
+pub fn train(rehearsal: &[Short], bends: usize, passes: usize, start: u64) -> Net {
+    let mut dice = crate::dice::Dice(77 + start);
+    let mut net = Net::new(mix::learn(rehearsal, 16), bends, &mut dice);
+    for pass in 0..passes {
+        net.pass(rehearsal, &mut dice, 0.02 * (1.0 - pass as f32 / passes as f32));
+    }
+    net
 }
