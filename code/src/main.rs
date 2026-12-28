@@ -1,6 +1,7 @@
 mod best;
 mod dice;
 mod exam;
+mod pairs;
 mod shop;
 
 use shop::Shop;
@@ -32,6 +33,9 @@ fn main() {
         ["exam", ..] if !args[1..].contains(&"file") => {
             test(&Shop::open("data"), 8, &args[1..])
         }
+        ["small", "pairs"] => small_pairs(false),
+        ["small", "fair"] => small_pairs(true),
+        ["links", kind, product] => links(&Shop::open("data"), kind, product),
         _ => println!("{HELP}"),
     }
 }
@@ -114,7 +118,7 @@ fn numbers_of(shop: &Shop, names: &[&str]) -> Vec<usize> {
 
 fn suggest(shop: &Shop, how_many: &str, names: &[&str]) {
     let basket = numbers_of(shop, names);
-    let scores = best::count(&shop.orders, shop.products.len());
+    let scores = pairs::count(&shop.orders, shop.products.len()).fair().scores(&basket);
     for product in best::top(&scores, &basket, whole(how_many)) {
         println!("  {}", shop.products[product]);
     }
@@ -145,6 +149,18 @@ fn test(shop: &Shop, tenths: usize, method: &[&str]) {
             let counts = best::count(past, products);
             exam::sit(&questions, |_| counts.clone())
         }
+        ["pairs"] => {
+            let links = pairs::count(past, products);
+            exam::sit(&questions, |q| links.scores(q.basket))
+        }
+        ["fair"] => {
+            let links = pairs::count(past, products).fair();
+            exam::sit(&questions, |q| links.scores(q.basket))
+        }
+        ["peek"] => {
+            let links = pairs::count(&shop.orders[..to], products).fair();
+            exam::sit(&questions, |q| links.scores(q.basket))
+        }
         _ => panic!("no such method"),
     };
     println!(
@@ -158,4 +174,39 @@ fn test(shop: &Shop, tenths: usize, method: &[&str]) {
 fn show(name: &str, marks: &[f32]) {
     let (mean, error) = exam::average(marks);
     println!("{name:<32} {mean:5.1}%  give or take {error:.1}");
+}
+
+/// One line of a table: a name, then every cell in a column of its own.
+fn line(name: &str, cells: impl Iterator<Item = String>) {
+    println!("{name:<10}{}", cells.map(|cell| format!("{cell:>10}")).collect::<String>());
+}
+
+fn heading(shop: &Shop) {
+    line("", shop.products.iter().cloned());
+}
+
+fn print_table(shop: &Shop, links: &pairs::Links, digits: usize) {
+    heading(shop);
+    for (p, name) in shop.products.iter().enumerate() {
+        line(name, links.row(p).iter().map(|link| format!("{link:.digits$}")));
+    }
+}
+
+fn small_pairs(fair: bool) {
+    let shop = Shop::open("data/small");
+    let links = pairs::count(&shop.orders, shop.products.len());
+    if fair { print_table(&shop, &links.fair(), 2) } else { print_table(&shop, &links, 0) }
+}
+
+/// The five strongest links of a product.
+fn links(shop: &Shop, kind: &str, product: &str) {
+    let p = numbers_of(shop, &[product])[0];
+    let mut links = pairs::count(&shop.orders, shop.products.len());
+    if kind == "fair" {
+        links = links.fair();
+    }
+    let digits = if kind == "count" { 0 } else { 2 };
+    for other in best::top(links.row(p), &[p], 5) {
+        println!("  {:6.digits$}  {}", links.row(p)[other], shop.products[other]);
+    }
 }
