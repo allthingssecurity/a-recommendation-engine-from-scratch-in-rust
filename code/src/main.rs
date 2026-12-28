@@ -1,6 +1,8 @@
 mod best;
+mod clues;
 mod dice;
 mod exam;
+mod lab;
 mod learn;
 mod pairs;
 mod shop;
@@ -47,6 +49,9 @@ fn main() {
         ["fits", how_many, ..] => fits(&Shop::open("data"), whole(how_many), &args[2..]),
         ["small", "learn"] => small_learn(),
         ["learn", count] => learn_all(&Shop::open("data"), whole(count)),
+        ["clues", number, product] => clues_of(whole(number), product),
+        ["clues"] => all_clues(),
+        ["season", product] => season(&Shop::open("data"), product),
         _ => println!("{HELP}"),
     }
 }
@@ -381,5 +386,50 @@ fn learn_all(shop: &Shop, count: usize) {
         if pass < 12 {
             learned.pass(past, &mut dice, 0.3 * (1.0 - pass as f32 / 12.0));
         }
+    }
+}
+
+/// All the clues about one product, for the question made from one order.
+fn clues_of(number: usize, product: &str) {
+    let lab = lab::Lab::open();
+    let p = numbers_of(&lab.shop, &[product])[0];
+    let tables = lab.tables(lab.tenths(8));
+    let q = &exam::questions(&lab.shop.orders[number - 1..number], number - 1)[0];
+    let rows = lab.clues(&tables).of(q);
+    for (i, name) in clues::NAMES.iter().enumerate() {
+        println!("{name:<32} {:5.2}", rows[p][i]);
+    }
+}
+
+/// How far does each clue get alone?
+fn all_clues() {
+    let lab = lab::Lab::open();
+    let from = lab.tenths(6);
+    let tables = lab.tables(from);
+    let clues = lab.clues(&tables);
+    let questions = exam::questions(&lab.shop.orders[from..lab.tenths(8)], from);
+    for (i, name) in clues::NAMES.iter().enumerate().take(12) {
+        show(
+            name,
+            &exam::sit(&questions, |q| clues.of(q).iter().map(|row| row[i]).collect()),
+        );
+    }
+}
+
+/// Orders of one product in every month.
+fn season(shop: &Shop, product: &str) {
+    let p = numbers_of(shop, &[product])[0];
+    let mut months: Vec<(&str, usize)> = Vec::new();
+    for order in &shop.orders {
+        let month = &order.day[..7];
+        if months.last().is_none_or(|last| last.0 != month) {
+            months.push((month, 0));
+        }
+        if order.basket.contains(&p) {
+            months.last_mut().expect("a month").1 += 1;
+        }
+    }
+    for (month, count) in months {
+        println!("{}", format!("{month} {count:4} {}", "*".repeat(count / 5)).trim_end());
     }
 }
