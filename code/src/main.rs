@@ -39,6 +39,11 @@ fn main() {
         ["small", "fair"] => small_pairs(true),
         ["links", kind, product] => links(&Shop::open("data"), kind, product),
         ["small", "tastes"] => small_tastes(),
+        ["small", "rounds"] => small_rounds(),
+        ["small", "svd"] => small_svd(),
+        ["taste", number] => taste(&Shop::open("data"), whole(number)),
+        ["near", product] => near(&Shop::open("data"), product),
+        ["fits", how_many, ..] => fits(&Shop::open("data"), whole(how_many), &args[2..]),
         _ => println!("{HELP}"),
     }
 }
@@ -168,6 +173,15 @@ fn test(shop: &Shop, tenths: usize, method: &[&str]) {
             let words = words(shop, whole(count));
             exam::sit(&questions, |q| words.scores(q.basket))
         }
+        ["tastes", count] => {
+            let volume = tastes::volume(&best::count(past, products));
+            let tastes = tastes::find(past, volume, whole(count), 12);
+            exam::sit(&questions, |q| tastes.scores(q.basket))
+        }
+        ["loud", count] => {
+            let tastes = tastes::find(past, vec![1.0; products], whole(count), 12);
+            exam::sit(&questions, |q| tastes.scores(q.basket))
+        }
         _ => panic!("no such method"),
     };
     println!(
@@ -240,7 +254,7 @@ fn multiplied(shop: &Shop, tastes: &tastes::Tastes) {
 fn small_tastes() {
     let shop = Shop::open("data/small");
     let numbers = vec![0.7, 0.0, 0.6, 0.0, 0.4, 0.0, 0.0, 0.7, 0.0, 0.6, 0.0, 0.4];
-    multiplied(&shop, &tastes::Tastes { count: 2, numbers });
+    multiplied(&shop, &tastes::Tastes { count: 2, numbers, volume: vec![1.0; 6] });
 }
 
 /// One taste for each of the most common words: 1 if the word is in the name, 0 if not.
@@ -257,5 +271,67 @@ fn words(shop: &Shop, count: usize) -> tastes::Tastes {
     let row =
         |name: &String| list[..count].iter().map(|w| has(name, w.0)).collect::<Vec<f32>>();
     let numbers = names.iter().flat_map(row).collect();
-    tastes::Tastes { count, numbers }
+    tastes::Tastes { count, numbers, volume: vec![1.0; names.len()] }
+}
+
+fn small_rounds() {
+    let shop = Shop::open("data/small");
+    let mut numbers = vec![1.0; 6];
+    heading(&shop);
+    for i in 0..=8 {
+        line(&format!("round {i}"), numbers.iter().map(|x| format!("{x:.2}")));
+        numbers = tastes::round(&shop.orders, &[1.0; 6], &numbers);
+        tastes::resize(&mut numbers);
+    }
+}
+
+fn small_svd() {
+    let shop = Shop::open("data/small");
+    let tastes = tastes::find(&shop.orders, vec![1.0; 6], 2, 60);
+    for (p, name) in shop.products.iter().enumerate() {
+        println!("{name:<10}{:5.2} {:5.2}", tastes.of(p)[0], tastes.of(p)[1]);
+    }
+    println!();
+    multiplied(&shop, &tastes);
+}
+
+fn all_tastes(shop: &Shop) -> tastes::Tastes {
+    let volume = tastes::volume(&best::count(&shop.orders, shop.products.len()));
+    tastes::find(&shop.orders, volume, 64, 12)
+}
+
+/// The two ends of one taste.
+fn taste(shop: &Shop, number: usize) {
+    let tastes = all_tastes(shop);
+    let up: Vec<f32> = (0..shop.products.len()).map(|p| tastes.of(p)[number - 1]).collect();
+    let down: Vec<f32> = up.iter().map(|x| -x).collect();
+    for (name, end) in [("one end", &up), ("the other end", &down)] {
+        println!("{name}");
+        for p in best::top(end, &[], 6) {
+            println!("  {:5.2}  {}", up[p], shop.products[p]);
+        }
+    }
+}
+
+/// Suggestions from the taste numbers.
+fn fits(shop: &Shop, how_many: usize, names: &[&str]) {
+    let basket = numbers_of(shop, names);
+    for product in best::top(&all_tastes(shop).scores(&basket), &basket, how_many) {
+        println!("  {}", shop.products[product]);
+    }
+}
+
+/// The products whose taste numbers point the same way.
+fn near(shop: &Shop, product: &str) {
+    let (tastes, p) = (all_tastes(shop), numbers_of(shop, &[product])[0]);
+    let size = |a: usize| tastes.of(a).iter().map(|x| x * x).sum::<f32>().sqrt();
+    let same =
+        |a: usize| tastes.of(a).iter().zip(tastes.of(p)).map(|(x, y)| x * y).sum::<f32>();
+    let counts = best::count(&shop.orders, shop.products.len());
+    let like =
+        |a: usize| if counts[a] < 50.0 { 0.0 } else { same(a) / (size(a) * size(p)) };
+    let likes: Vec<f32> = (0..shop.products.len()).map(like).collect();
+    for other in best::top(&likes, &[p], 5) {
+        println!("  {:.2}  {}", likes[other], shop.products[other]);
+    }
 }
