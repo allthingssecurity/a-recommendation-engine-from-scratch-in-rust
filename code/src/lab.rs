@@ -3,6 +3,8 @@
 use crate::{
     best,
     clues::{Clues, Names, Sales, by_customer},
+    exam::{self, Question, questions},
+    mix::{self, Scale, Short},
     pairs::{self, Links},
     shop::Shop,
     tastes::{self, Tastes},
@@ -52,5 +54,24 @@ impl Lab {
             names: &self.names,
             visits: &self.visits,
         }
+    }
+
+    /// The questions from one stretch of time, with tables that only know the orders before it.
+    pub fn stretch(&self, from: usize, to: usize) -> Vec<Short> {
+        let (from, to) = (self.tenths(from), self.tenths(to));
+        let tables = self.tables(from);
+        let clues = self.clues(&tables);
+        let questions: Vec<Question> = questions(&self.shop.orders[from..to], from);
+        exam::each(&questions, |q| mix::short(&clues, q))
+    }
+
+    /// Questions to learn from, the questions after them, and the scale that both are brought to.
+    pub fn both(&self, tenths: usize) -> (Vec<Short>, Vec<Short>, Scale) {
+        let (mut rehearsal, mut exam) =
+            (self.stretch(tenths, tenths + 2), self.stretch(tenths + 2, tenths + 4));
+        let scale = Scale::new(&rehearsal);
+        scale.all(&mut rehearsal);
+        scale.all(&mut exam);
+        (rehearsal, exam, scale)
     }
 }

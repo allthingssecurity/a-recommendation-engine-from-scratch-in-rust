@@ -4,6 +4,7 @@ mod dice;
 mod exam;
 mod lab;
 mod learn;
+mod mix;
 mod pairs;
 mod shop;
 mod tastes;
@@ -52,6 +53,9 @@ fn main() {
         ["clues", number, product] => clues_of(whole(number), product),
         ["clues"] => all_clues(),
         ["season", product] => season(&Shop::open("data"), product),
+        ["mix"] => mix(),
+        ["mix", "without", ..] => without(&args[2..]),
+        ["compare", number] => compare(whole(number)),
         _ => println!("{HELP}"),
     }
 }
@@ -431,5 +435,60 @@ fn season(shop: &Shop, product: &str) {
     }
     for (month, count) in months {
         println!("{}", format!("{month} {count:4} {}", "*".repeat(count / 5)).trim_end());
+    }
+}
+
+fn mix() {
+    let (rehearsal, exam, _) = lab::Lab::open().both(6);
+    let hidden: usize = exam.iter().map(|q| q.hidden.len()).sum();
+    let wanted: usize = exam.iter().map(|q| q.wanted.len()).sum();
+    let length: usize = exam.iter().map(|q| q.list.len()).sum();
+    println!("{} questions to learn from, {} in the exam", rehearsal.len(), exam.len());
+    println!(
+        "{} products on a shortlist, {:.0}% of the hidden ones are on it",
+        length / exam.len(),
+        100.0 * wanted as f32 / hidden as f32
+    );
+    let weights = mix::learn(&rehearsal, 16);
+    for (name, weight) in clues::NAMES.iter().zip(weights).take(12) {
+        println!("  {weight:5.2}  {name}");
+    }
+    show("weighted sum", &mix::sit(&exam, |row| learn::times(row, &weights)));
+}
+
+/// Learn again with some clues taken out, by their numbers.
+fn without(numbers: &[&str]) {
+    let (mut rehearsal, mut exam, _) = lab::Lab::open().both(6);
+    for number in numbers {
+        for row in rehearsal.iter_mut().chain(&mut exam).flat_map(|q| &mut q.rows) {
+            row[whole(number) - 1] = 0.0;
+        }
+    }
+    let weights = mix::learn(&rehearsal, 16);
+    let name = match numbers {
+        [] => "all the clues".to_string(),
+        _ => format!("without {}", numbers.join(" ")),
+    };
+    show(&name, &mix::sit(&exam, |row| learn::times(row, &weights)));
+}
+
+/// The first eight guesses for one exam question: links alone, and all the clues together.
+fn compare(number: usize) {
+    let lab = lab::Lab::open();
+    let (rehearsal, _, scale) = lab.both(6);
+    let weights = mix::learn(&rehearsal, 16);
+    let tables = lab.tables(lab.tenths(8));
+    let q = &exam::questions(&lab.shop.orders[number - 1..number], number - 1)[0];
+    let short = mix::short(&lab.clues(&tables), q);
+    let scores: Vec<f32> =
+        short.rows.iter().map(|row| learn::times(&scale.row(row), &weights)).collect();
+    let mixed = best::top(&scores, &[], 8).into_iter().map(|i| short.list[i]).collect();
+    let alone = best::top(&tables.links.scores(q.basket), q.basket, 8);
+    for (name, list) in [("links alone", alone), ("all the clues", mixed)] {
+        println!("{name}");
+        for p in list {
+            let mark = if q.hidden.contains(&p) { "*" } else { " " };
+            println!("{mark} {}", lab.shop.products[p]);
+        }
     }
 }
