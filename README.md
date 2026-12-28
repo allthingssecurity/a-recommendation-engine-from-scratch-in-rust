@@ -12,6 +12,8 @@ You need [Rust](https://rust-lang.org/tools/install) and git.
     cd a-recommendation-engine-from-scratch-in-rust/code
     cargo run -q -- suggest 5 "Edwardian parasol red" "Edwardian parasol natural"
 
+The program was tested on macOS on an Apple M-series Mac. It was not tested on Linux.
+
 The code of each chapter has a tag, from `ch01` to `ch11`. For chapter 3, type `git checkout ch03`.
 
 ## What it finds
